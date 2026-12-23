@@ -1,0 +1,6 @@
+{
+  "name": "Orbit Retail Support",
+  "description": "Self-contained customer support ticket submission, tracking, and agent queue app stored locally in the browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
