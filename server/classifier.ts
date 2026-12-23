@@ -204,11 +204,11 @@ const RESPONSE_JSON_SCHEMA = {
 let cachedClient: GoogleGenAI | null = null;
 let cachedKey = '';
 
-function getGeminiClient(): GoogleGenAI {
+export function getGeminiClient(): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new ClassifierError(
-      'GEMINI_API_KEY is not configured. Add it in Settings > Secrets to enable AI ticket classification.',
+      'GEMINI_API_KEY is not configured. Add it in Settings > Secrets to enable AI ticket features.',
       503,
     );
   }
@@ -257,7 +257,7 @@ export function extractCategoryFromReason(reason: string | null | undefined): Ti
   return 'General Enquiry';
 }
 
-function isTransientError(err: unknown): boolean {
+export function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
   const status =
     typeof err === 'object' && err !== null && 'status' in err
@@ -274,7 +274,7 @@ function isTransientError(err: unknown): boolean {
   );
 }
 
-function mapGeminiError(err: unknown): ClassifierError {
+export function mapGeminiError(err: unknown): ClassifierError {
   if (err instanceof ClassifierError) return err;
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
@@ -283,7 +283,7 @@ function mapGeminiError(err: unknown): ClassifierError {
       ? Number((err as {status?: unknown}).status)
       : NaN;
 
-  console.error('[classifier] Gemini error:', status || 'unknown', raw);
+  console.error('[gemini] error:', status || 'unknown', raw);
 
   if (
     status === 403 ||
@@ -310,7 +310,7 @@ function mapGeminiError(err: unknown): ClassifierError {
     );
   }
   return new ClassifierError(
-    'AI ticket classification is temporarily unavailable. Please try again.',
+    'AI service is temporarily unavailable. Please try again.',
     502,
   );
 }

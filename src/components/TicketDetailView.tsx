@@ -1,3 +1,4 @@
+import {RefreshCw, Sparkles} from 'lucide-react';
 import {type FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {ApiError, api} from '../api.ts';
 import type {
@@ -69,6 +70,15 @@ export function TicketDetailView({
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const tabIdRef = useRef<string>(`tab-${Math.random().toString(36).slice(2, 10)}`);
+  const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const autoSuggestedTicketRef = useRef<string | null>(null);
+
+  type ReplyTone = 'professional' | 'empathetic' | 'concise';
+  const [replyTone, setReplyTone] = useState<ReplyTone>('professional');
+  const [suggestedReply, setSuggestedReply] = useState<string | null>(null);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
 
   const backHref = isAgentView ? '#/admin' : '#/my-tickets';
   const backLabel = isAgentView ? 'Back to Agent Queue' : 'Back to My Tickets';
@@ -95,9 +105,51 @@ export function TicketDetailView({
     }
   }, [ticketId]);
 
+  const activeTicketIdRef = useRef(ticketId);
+  activeTicketIdRef.current = ticketId;
+
+  const fetchSuggestion = useCallback(
+    async (targetId: string, tone: ReplyTone) => {
+      setSuggestLoading(true);
+      setSuggestError(null);
+      setSuggestionDismissed(false);
+      try {
+        const res = await api.suggestReply(targetId, tone);
+        if (activeTicketIdRef.current.trim().toUpperCase() === targetId.trim().toUpperCase()) {
+          setSuggestedReply(res.suggestion);
+        }
+      } catch (err) {
+        if (activeTicketIdRef.current.trim().toUpperCase() === targetId.trim().toUpperCase()) {
+          setSuggestError(
+            err instanceof ApiError ? err.message : 'Could not generate reply suggestion.',
+          );
+        }
+      } finally {
+        if (activeTicketIdRef.current.trim().toUpperCase() === targetId.trim().toUpperCase()) {
+          setSuggestLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
+    setSuggestedReply(null);
+    setSuggestError(null);
+    setSuggestionDismissed(false);
+    autoSuggestedTicketRef.current = null;
     loadTicket();
   }, [loadTicket]);
+
+  // Automatically draft a reply suggestion when an agent opens an unanswered ticket
+  useEffect(() => {
+    if (loading || !ticket || !isAgentView) return;
+    if (ticket.id.toUpperCase() !== ticketId.trim().toUpperCase()) return;
+    if (ticket.status === 'Resolved' || ticket.lastAuthorRole === 'agent') return;
+    if (autoSuggestedTicketRef.current === ticket.id) return;
+    autoSuggestedTicketRef.current = ticket.id;
+    void fetchSuggestion(ticket.id, replyTone);
+  }, [loading, ticket, ticketId, isAgentView, replyTone, fetchSuggestion]);
 
   // Live 1-second tick for UTC & IANA SLA clock (React updates text nodes only; textarea focus stays intact)
   useEffect(() => {
@@ -139,6 +191,8 @@ export function TicketDetailView({
       setTicket(res.ticket);
       setPriorityChoice(res.ticket.priority);
       setReplyBody('');
+      setSuggestedReply(null);
+      setSuggestError(null);
       setConflict(null);
       onToast(
         isAgentView
@@ -537,6 +591,99 @@ export function TicketDetailView({
           </div>
 
           <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+            <div className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>{isAgentView ? 'AI reply suggestion' : 'AI follow-up suggestion'}</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Suggestion tone"
+                    value={replyTone}
+                    onChange={(e) => {
+                      const nextTone = e.target.value as ReplyTone;
+                      setReplyTone(nextTone);
+                      if (suggestedReply && !suggestLoading) {
+                        void fetchSuggestion(ticket.id, nextTone);
+                      }
+                    }}
+                    className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="professional">Professional</option>
+                    <option value="empathetic">Empathetic</option>
+                    <option value="concise">Concise</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={suggestLoading}
+                    onClick={() => fetchSuggestion(ticket.id, replyTone)}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${suggestLoading ? 'animate-spin' : ''}`} />
+                    {suggestLoading
+                      ? 'Drafting...'
+                      : suggestedReply && !suggestionDismissed
+                        ? 'Regenerate'
+                        : 'Suggest Reply'}
+                  </button>
+                </div>
+              </div>
+
+              {suggestLoading && (
+                <p className="mt-2.5 text-xs text-[var(--text-muted)]">
+                  Reading the ticket thread and drafting a reply for you to review...
+                </p>
+              )}
+
+              {!suggestLoading && suggestError && (
+                <p role="alert" className="mt-2.5 text-xs text-[var(--danger)]">
+                  {suggestError}
+                </p>
+              )}
+
+              {!suggestLoading && !suggestError && suggestedReply && !suggestionDismissed && (
+                <div className="mt-3">
+                  <div className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[var(--text)]">
+                    {suggestedReply}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyBody(suggestedReply);
+                        setReplyError(null);
+                        setSuggestionDismissed(true);
+                        window.requestAnimationFrame(() => replyTextareaRef.current?.focus());
+                      }}
+                      className="inline-flex h-8 cursor-pointer items-center rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                    >
+                      {replyBody.trim().length > 0 ? 'Replace Draft' : 'Use Suggested Reply'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSuggestionDismissed(true)}
+                      className="inline-flex h-8 cursor-pointer items-center rounded-md px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text)]"
+                    >
+                      Dismiss
+                    </button>
+                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                      Review and edit before sending.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {!suggestLoading && !suggestError && (!suggestedReply || suggestionDismissed) && (
+                <p className="mt-2 text-xs text-[var(--text-muted)]">
+                  Click <strong>Suggest Reply</strong> to generate a draft based on this ticket.
+                  Nothing is sent until you review it and click Send Reply.
+                </p>
+              )}
+            </div>
+
             <form onSubmit={handleReplySubmit} noValidate>
               <div className="mb-1.5 flex items-baseline justify-between gap-3">
                 <label
@@ -564,6 +711,7 @@ export function TicketDetailView({
               )}
 
               <textarea
+                ref={replyTextareaRef}
                 id="replyBody"
                 maxLength={REPLY_MAX}
                 rows={4}

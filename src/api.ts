@@ -184,6 +184,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  suggestReply: (
+    id: string,
+    tone: 'professional' | 'empathetic' | 'concise' = 'professional',
+  ) =>
+    apiFetch<{suggestion: string; tone: 'professional' | 'empathetic' | 'concise'}>(
+      `/api/tickets/${encodeURIComponent(id)}/suggest-reply`,
+      {
+        method: 'POST',
+        body: JSON.stringify({tone}),
+      },
+    ),
+
   listAdminTickets: (params: {
     status: string;
     priority: string;

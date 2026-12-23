@@ -27,6 +27,7 @@ import {
   isValidCategory,
 } from './server/classifier.ts';
 import {PRIORITY_ORDER, type TicketPriority} from './server/priority.ts';
+import {generateReplySuggestion} from './server/replySuggester.ts';
 import {
   ConfigError,
   createEphemeralAuthClient,
@@ -67,6 +68,10 @@ const createTicketSchema = z.object({
 const replySchema = z.object({
   body: z.string().trim().min(1, 'Write a reply before sending.').max(2000),
   expectedUpdatedAt: z.string().optional(),
+});
+
+const suggestReplySchema = z.object({
+  tone: z.enum(['professional', 'empathetic', 'concise']).optional().default('professional'),
 });
 
 const updateStatusSchema = z.object({
@@ -958,6 +963,57 @@ app.post('/api/tickets/:id/replies', requireAuth, async (req: AuthenticatedReque
     res.status(201).json({ticket: safeTicket});
   } catch (err) {
     handleRouteError(res, err, 'Could not send reply.');
+  }
+});
+
+app.post('/api/tickets/:id/suggest-reply', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const ticketId = normalizeTicketId(req.params.id || '');
+    if (!isValidTicketId(ticketId)) {
+      res.status(404).json({error: 'Ticket not found'});
+      return;
+    }
+
+    const parsed = suggestReplySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({error: formatZodError(parsed.error)});
+      return;
+    }
+
+    const profile = req.profile!;
+    const fullTicket = await fetchFullTicket(ticketId);
+    if (!fullTicket) {
+      res.status(404).json({error: 'Ticket not found'});
+      return;
+    }
+
+    // Strict ownership enforcement: agents can draft for any ticket, customers only their own
+    if (profile.role !== 'agent' && fullTicket.userId !== profile.id) {
+      res.status(404).json({error: 'Ticket not found'});
+      return;
+    }
+
+    const suggestion = await generateReplySuggestion({
+      authorRole: profile.role === 'agent' ? 'agent' : 'customer',
+      authorName: profile.fullName,
+      tone: parsed.data.tone,
+      ticket: {
+        id: fullTicket.id,
+        customerName: fullTicket.name,
+        subject: fullTicket.subject,
+        orderNumber: fullTicket.orderNumber,
+        category: fullTicket.category,
+        priority: fullTicket.priority,
+        priorityCode: fullTicket.priorityCode,
+        status: fullTicket.status,
+        message: fullTicket.message,
+        replies: fullTicket.replies,
+      },
+    });
+
+    res.json({suggestion, tone: parsed.data.tone});
+  } catch (err) {
+    handleRouteError(res, err, 'Could not generate reply suggestion.');
   }
 });
 
