@@ -428,7 +428,9 @@ app.get('/api/config/status', async (_req: Request, res: Response) => {
 // Serves the fixed SQL setup script so the user can copy it from the setup card
 app.get('/api/config/schema', (_req: Request, res: Response) => {
   try {
-    const schemaPath = path.resolve(__dirname, 'supabase', 'schema.sql');
+    const cwdPath = path.resolve(process.cwd(), 'supabase', 'schema.sql');
+    const localPath = path.resolve(__dirname, 'supabase', 'schema.sql');
+    const schemaPath = fs.existsSync(cwdPath) ? cwdPath : localPath;
     const sql = fs.readFileSync(schemaPath, 'utf8');
     res.json({sql});
   } catch (err) {
@@ -1613,7 +1615,11 @@ async function startServer(): Promise<void> {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;

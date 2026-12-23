@@ -108,7 +108,9 @@ async function apiFetch<T>(
 
   if (!res.ok) {
     throw new ApiError(
-      (data && typeof data.error === 'string' ? data.error : 'Request failed.') as string,
+      (data && typeof data.error === 'string'
+        ? data.error
+        : `Request failed (HTTP ${res.status}).`) as string,
       res.status,
       {
         missing: Array.isArray(data?.missing) ? data.missing : undefined,
